@@ -1,6 +1,6 @@
 # Bomb Esponja
 
-Duelo local para duas pessoas em Godot 4.7.2. Protótipo 0.1, com arte provisória desenhada em GDScript. Cada rodada dura até 150 segundos. Explosões simultâneas podem causar empate. O placar dura até fechar o jogo.
+Duelo local para duas pessoas em Godot 4.7.2. Protótipo 0.2, com arte provisória desenhada em GDScript. Cada rodada dura até 150 segundos. Explosões simultâneas podem causar empate. O placar dura até fechar o jogo.
 
 ## Jogar
 
@@ -12,13 +12,13 @@ No Windows, extraia a pasta e abra BombEsponja.exe junto de BombEsponja.pck. No 
 | Bomba | Espaço | Enter | A |
 | Arremessar com luva | E | Shift | X |
 
-O primeiro controle conectado comanda Bob e o segundo comanda Patrick. O teclado também funciona. Esc ou Start pausa, R pula a rodada, F11 alterna tela cheia.
+O primeiro controle conectado comanda Bob e o segundo comanda Patrick. Se um controle desconectar, o jogo pausa e o outro mantém seu personagem. O teclado também funciona. Esc ou Start pausa, R pula a rodada, F11 alterna tela cheia.
 
-Pegue o hambúrguer para correr e a luva vermelha para lançar uma bomba da sua casa ou da frente até três casas adiante. Com a bota, caminhe contra uma bomba para chutá-la. Bomba extra aumenta a capacidade e fogo aumenta o alcance. Os itens coletados acendem no painel. Os poderes reiniciam a cada rodada.
+Pegue o hambúrguer para correr e a luva vermelha para lançar uma bomba da sua casa ou da frente até três casas adiante. Com a bota, caminhe contra uma bomba para chutá-la. Bomba extra aumenta a capacidade e fogo aumenta o alcance. Os itens coletados acendem no painel e mostram uma mensagem. O arco branco em volta da bomba fica vermelho quando faltam menos de 0,7 segundo. Os poderes reiniciam a cada rodada.
 
 ## Desenvolvimento
 
-O mapa tem 13 × 11 casas com caixas espelhadas. Os desenhos são provisórios, sem sprites externos. O arremesso ainda muda a posição imediatamente. Sem bots ou modo online.
+O mapa tem 13 × 11 casas com caixas espelhadas. Os desenhos são provisórios, sem sprites externos. O arremesso reserva o destino marcado em vermelho e mantém o tempo restante do pavio. Se o tempo for curto, a distância diminui ou a bomba fica no chão. Sem bots ou modo online.
 
 - Importar com `godot --headless --import`
 - Testar com `godot --headless --script tests/check.gd`

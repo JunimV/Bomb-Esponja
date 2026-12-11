@@ -34,6 +34,14 @@ func run():
 	a.place(0)
 	a.players[0].glove=true
 	a.punch(a.players[0])
+	assert(a.flights.has(Vector2i(3,0)) and a.bombs.is_empty())
+	a.place(0)
+	assert(a.bombs.is_empty())
+	a._physics_process(0.2)
+	assert(a.flights.size()==1 and not a.clear_cell(Vector2i(3,0)))
+	a._physics_process(0.18)
+	assert(a.flights.is_empty())
+	assert(is_equal_approx(a.bombs[Vector2i(3,0)].ttl,1.87))
 	assert(a.bombs.has(Vector2i(3,0)))
 	a.bombs[Vector2i(3,0)].dir=Vector2i.RIGHT
 	a._physics_process(0.016)
@@ -49,6 +57,18 @@ func run():
 	a.place(0)
 	a._physics_process(2.3)
 	assert(a.score==[0,1])
+	a.state="play"
+	a.sync_pads([2,7])
+	a.sync_pads([7])
+	assert(a.state=="pause" and a.pads==[-1,7])
+	a.sync_pads([7,8])
+	assert(a.pads==[8,7])
+	var enter=InputEventKey.new()
+	enter.keycode=KEY_ENTER
+	enter.pressed=true
+	a.state="end"
+	a._input(enter)
+	assert(a.state=="play" and a.players[0].alive and a.players[1].alive)
 	print("TESTES OK")
 	for out in a.audio.values(): out.stop()
 	a.queue_free()

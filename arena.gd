@@ -16,7 +16,10 @@ var score=[0,0]
 var state="ready"
 var clock=150.0
 var t=0.0
-var pads=[]
+var pads=[-1,-1]
+var flights={}
+var notices=["",""]
+var timers=[0.0,0.0]
 var round_no=0
 var audio={}
 var font=FontVariation.new()
@@ -52,6 +55,8 @@ func reset():
 	boxes.clear()
 	fire.clear()
 	bombs.clear()
+	flights.clear()
+	timers=[0.0,0.0]
 	items.clear()
 	for pos in [Vector2i.ZERO,Vector2i(12,10)]:
 		players.append({"pos":pos,"at":Vector2(pos),"dir":D[1] if pos.x==0 else D[0],"speed":4.6,"cap":1,"reach":2,"glove":false,"kick":false,"alive":true,"action":0.0,"held":[false,false]})
@@ -79,7 +84,10 @@ func _input(e):
 		if e.keycode==KEY_R: reset()
 		if e.keycode==KEY_ESCAPE: start=true
 	if start:
-		if state=="end": reset()
+		if state=="end":
+			reset()
+			state="play"
+			for p in players: p.held=[true,true]
 		elif state=="ready" or state=="pause":
 			state="play"
 			for p in players: p.held=[true,true]
@@ -87,23 +95,35 @@ func _input(e):
 			if e is InputEventJoypadButton and e.button_index!=JOY_BUTTON_START: return
 			state="pause"
 
+func sync_pads(devices):
+	# Keep an occupied slot stable when the other person unplugs a pad.
+	for i in 2:
+		if pads[i]!=-1 and not devices.has(pads[i]):
+			pads[i]=-1
+			if state=="play": state="pause"
+	for device in devices:
+		if device not in pads and -1 in pads:
+			pads[pads.find(-1)]=device
+
 func pressed(i,k):
 	if Input.is_key_pressed(KEYS[i][k]): return true
-	if i>=pads.size(): return false
+	if pads[i]==-1: return false
 	var pad=pads[i]
 	if Input.is_joy_button_pressed(pad,PAD[k]): return true
 	if k>=4: return false
 	return Input.get_joy_axis(pad,JOY_AXIS_LEFT_X if k<2 else JOY_AXIS_LEFT_Y)*(1 if k%2 else -1)>0.5
 
 func clear_cell(q):
-	return Rect2i(0,0,13,11).has_point(q) and not walls.has(q) and not boxes.has(q) and not bombs.has(q) and players[0].pos!=q and players[1].pos!=q
+	return Rect2i(0,0,13,11).has_point(q) and not walls.has(q) and not boxes.has(q) and not bombs.has(q) and not flights.has(q) and players[0].pos!=q and players[1].pos!=q
 
 func place(i):
 	var p=players[i]
 	var count=0
 	for b in bombs.values():
 		if b.owner==i: count+=1
-	if count>=p.cap or bombs.has(p.pos): return
+	for f in flights.values():
+		if f.bomb.owner==i: count+=1
+	if count>=p.cap or bombs.has(p.pos) or flights.has(p.pos): return
 	bombs[p.pos]={"owner":i,"ttl":2.25,"reach":p.reach,"dir":Vector2i.ZERO,"step":0.0}
 	p.action=0.22
 	audio[360].play()
@@ -115,14 +135,28 @@ func punch(p):
 	for n in [3,2,1]:
 		var dest=q+p.dir*n
 		if clear_cell(dest):
-			bombs[dest]=bombs[q]
+			var b=bombs[q]
+			var duration=0.16+0.07*n
+			if b.ttl<=duration: continue
+			b.dir=Vector2i.ZERO
+			flights[dest]={"origin":q,"elapsed":0.0,"duration":duration,"bomb":b}
 			bombs.erase(q)
-			bombs[dest].dir=Vector2i.ZERO
 			p.action=0.25
 			audio[720].play()
 			return
 
+func advance_flights(dt):
+	for dest in flights.keys():
+		var f=flights[dest]
+		f.elapsed+=dt
+		if f.elapsed>=f.duration:
+			bombs[dest]=f.bomb
+			flights.erase(dest)
+		else:
+			f.bomb.ttl-=dt
+
 func step_player(i,dt):
+	timers[i]=maxf(0,timers[i]-dt)
 	var p=players[i]
 	p.action=max(0,p.action-dt)
 	for k in 2:
@@ -144,6 +178,8 @@ func step_player(i,dt):
 	p.at=p.at.move_toward(Vector2(p.pos),dt*p.speed)
 	var cell=Vector2i(p.at.round())
 	if items.has(cell) and not fire.has(cell):
+		notices[i]=["Velocidade +","Bomba extra","Alcance +","Luva de karatê","Chute"][items[cell]]
+		timers[i]=1.6
 		match items[cell]:
 			0: p.speed=min(8.0,p.speed+1.1)
 			1: p.cap+=1
@@ -175,7 +211,7 @@ func explode(origin):
 
 func _physics_process(dt):
 	t+=dt
-	pads=Input.get_connected_joypads()
+	sync_pads(Input.get_connected_joypads())
 	queue_redraw()
 	if state!="play": return
 	clock=maxf(0,clock-dt)
@@ -183,6 +219,7 @@ func _physics_process(dt):
 		fire[q]-=dt
 		if fire[q]<=0: fire.erase(q)
 	for i in 2: step_player(i,dt)
+	advance_flights(dt)
 	for q in bombs.keys():
 		if not bombs.has(q): continue
 		var b=bombs[q]
@@ -222,7 +259,7 @@ func dot(x,y,r,col,stroke=0,edge=NAVY):
 func line(x,y,a,b,c,w):
 	draw_line(Vector2(x,y),Vector2(a,b),c,w,true)
 
-func hero(i,where,scale_factor,walk=0.0,act=0.0):
+func hero(i,where,scale_factor,walk=0.0,act=0.0,gaze=Vector2i.ZERO):
 	var color=C[i]
 	draw_set_transform(where,0,Vector2.ONE*scale_factor)
 	var lift=sin(walk)*4
@@ -254,9 +291,9 @@ func hero(i,where,scale_factor,walk=0.0,act=0.0):
 	for s in [-1,1]:
 		var x=s*(6 if not i else 5)
 		dot(x,-10,6 if not i else 5,Color.WHITE,1)
-		dot(x,-10,3,Color("289fd5") if not i else NAVY)
-		dot(x,-10,1.8,NAVY)
-		dot(x+1,-11,0.7,Color.WHITE)
+		dot(x+gaze.x,-10+gaze.y,3,Color("289fd5") if not i else NAVY)
+		dot(x+gaze.x,-10+gaze.y,1.8,NAVY)
+		dot(x+1+gaze.x,-11+gaze.y,0.7,Color.WHITE)
 	draw_arc(Vector2(0,-6),8,0.42,2.72,14,NAVY,2,true)
 	if not i:
 		box(-4,0,8,4,Color.WHITE,1,NAVY,1)
@@ -342,7 +379,13 @@ func _draw():
 					for d in [-1,1]: dot(s*17,14*d-4,1.7,Color("75401c"))
 	draw_set_transform(Vector2.ZERO)
 	for q in items: prize(mid(q)+Vector2(0,2*sin(t*4)),items[q])
-	for q in bombs: bomb_icon(mid(q),1.07+0.13*sin(20*t))
+	for q in bombs:
+		var b=bombs[q]
+		var v=mid(q)
+		if b.dir!=Vector2i.ZERO:
+			v-=Vector2(b.dir)*S*clampf(b.step/0.09,0,1)
+		bomb_icon(v,1.07+0.13*sin(20*b.ttl))
+		draw_arc(v,22,-PI/2,-PI/2+TAU*b.ttl/2.25,40,Color.ORANGE_RED if b.ttl<0.7 else Color.WHITE,3,true)
 	for q in fire:
 		var v=mid(q)
 		for d in D:
@@ -358,14 +401,14 @@ func _draw():
 			var v=mid(p.at)
 			draw_set_transform(v+Vector2(0,20),0,Vector2(1,0.32))
 			dot(0,0,21,Color("48290855"))
-			hero(i,v,1.03,t*16 if p.at!=Vector2(p.pos) else 0.0,p.action)
+			hero(i,v,1.03,t*16 if p.at!=Vector2(p.pos) else 0.0,p.action,p.dir)
 		var x=144 if i==0 else 1136
 		box(x-112,105,224,411,NAVY,26,C[i],4)
 		label(x,143,"JOGADOR "+str(i+1),16,C[i])
 		dot(x,231,68,Color("105784"),3,Color("218abb"))
 		hero(i,Vector2(x,234),2.12)
 		label(x,337,NAMES[i],25)
-		label(x,378,str(score[i])+"  vitórias",20,C[i])
+		label(x,378,str(score[i])+(" vitória" if score[i]==1 else " vitórias"),20,C[i])
 		label(x,414,"WASD  +  Espaço" if i==0 else "Setas  +  Enter",17)
 		label(x,440,"E   •   arremesso" if i==0 else "Shift   •   arremesso",16)
 		for k in 5:
@@ -373,7 +416,18 @@ func _draw():
 			var pos=Vector2(x-80+k*40,477)
 			prize(pos,k)
 			if not active: draw_circle(pos,20,Color("08274ba9"))
-		label(x,557,"Controle conectado" if pads.size()>i else "Teclado",16,Color("a9f5ff"))
+		label(x,557,"Controle conectado" if pads[i]!=-1 else "Teclado",16,Color("a9f5ff"))
+		if timers[i]>0:
+			box(x-104,579,208,44,NAVY,20,C[i],2)
+			label(x,608,notices[i],18,C[i])
+	for dest in flights:
+		var f=flights[dest]
+		var u=f.elapsed/f.duration
+		var ground=mid(f.origin).lerp(mid(dest),u)
+		var altitude=4*u*(1-u)
+		draw_circle(ground,12-5*altitude,Color("16284466"))
+		draw_arc(mid(dest),19,0,TAU,30,Color("ef5526"),3,true)
+		bomb_icon(ground-Vector2(0,70*altitude),1+0.22*altitude)
 	label(144,55,"BOMB",32,C[0])
 	label(144,86,"ESPONJA",27)
 	label(1136,64,"Fenda do Biquíni",22)
